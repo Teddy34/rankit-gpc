@@ -1,6 +1,11 @@
 import { calculateRatingChange, type GameScore } from "./elo";
 
-export type ReplayPlayer = { id: number; initialRating: number };
+/**
+ * `registeredOn` (YYYY-MM-DD, Europe/Brussels) places the player's starting rating on the timeline so
+ * ranking tie-breaks can tell how long they have held it. Without it, the starting rating counts as
+ * held from before the first event.
+ */
+export type ReplayPlayer = { id: number; initialRating: number; registeredOn?: string };
 
 export type ReplayGame = {
   id: number;
@@ -63,11 +68,29 @@ export function replayRatings(players: ReplayPlayer[], games: ReplayGame[], rese
     a.sequence - b.sequence,
   );
 
+  // Rating history per player as (position, rating) pairs, used to derive `heldSince`. Event i
+  // (1-based) sits at position 2i; a starting rating sits at an odd position between events, just
+  // before the first event dated on or after registration (and never after the player's own first
+  // event), so it never coincides with an event.
+  const history = new Map(players.map((player) => {
+    let eventsBefore = player.registeredOn === undefined
+      ? 0
+      : events.filter((event) => event.date < (player.registeredOn as string)).length;
+    const firstOwnEvent = events.findIndex((event) => event.kind === "game"
+      ? event.game.playerOneId === player.id || event.game.playerTwoId === player.id
+      : event.reset.userId === player.id);
+    if (firstOwnEvent !== -1) eventsBefore = Math.min(eventsBefore, firstOwnEvent);
+    return [player.id, [{ position: 2 * eventsBefore + 1, rating: player.initialRating }]];
+  }));
+  function record(playerId: number, eventIndex: number, rating: number) {
+    history.get(playerId)?.push({ position: 2 * (eventIndex + 1), rating });
+  }
+
   const replayedGames: ReplayedGame[] = [];
   const replayedResets: ReplayedReset[] = [];
   const timeline: ReplayEvent[] = [];
 
-  for (const event of events) {
+  for (const [eventIndex, event] of events.entries()) {
     if (event.kind === "game") {
       const { game } = event;
       const playerOneRating = ratings.get(game.playerOneId);
@@ -76,6 +99,8 @@ export function replayRatings(players: ReplayPlayer[], games: ReplayGame[], rese
       const change = calculateRatingChange(playerOneRating, playerTwoRating, scoreFor(game.result));
       ratings.set(game.playerOneId, change.playerOneRating);
       ratings.set(game.playerTwoId, change.playerTwoRating);
+      record(game.playerOneId, eventIndex, change.playerOneRating);
+      record(game.playerTwoId, eventIndex, change.playerTwoRating);
       const replayed = { ...game, playerOneDelta: change.playerOneDelta, playerTwoDelta: change.playerTwoDelta };
       replayedGames.push(replayed);
       timeline.push({ kind: "game", date: event.date, sequence: event.sequence, game: replayed });
@@ -84,11 +109,24 @@ export function replayRatings(players: ReplayPlayer[], games: ReplayGame[], rese
       const previousRating = ratings.get(reset.userId);
       if (previousRating === undefined) throw new Error("Reset references an unknown player");
       ratings.set(reset.userId, reset.rating);
+      record(reset.userId, eventIndex, reset.rating);
       const replayed = { ...reset, previousRating };
       replayedResets.push(replayed);
       timeline.push({ kind: "reset", date: event.date, sequence: event.sequence, reset: replayed });
     }
   }
 
-  return { ratings, games: replayedGames, resets: replayedResets, timeline };
+  // heldSince: timeline position from which the player has been continuously at or above their
+  // current rating. Lower means they got there first. Used as the ranking tie-break.
+  const heldSince = new Map<number, number>();
+  for (const [playerId, entries] of history) {
+    const current = ratings.get(playerId) as number;
+    let since = entries[entries.length - 1].position;
+    for (let index = entries.length - 1; index >= 0 && entries[index].rating >= current; index--) {
+      since = entries[index].position;
+    }
+    heldSince.set(playerId, since);
+  }
+
+  return { ratings, heldSince, games: replayedGames, resets: replayedResets, timeline };
 }

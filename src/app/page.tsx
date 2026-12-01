@@ -3,10 +3,12 @@ import { asc, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { games, users } from "@/db/schema";
 import { describeAward } from "@/domain/monthly-award";
+import { compareRankedPlayers } from "@/domain/ranking-order";
 import { brusselsWeekStart, calculateWeeklyTrends } from "@/domain/weekly-trend";
 import { calculateWinningStreaks } from "@/domain/winning-streak";
 import { requireUser } from "@/lib/auth";
 import { awardsByPlayer, ensureMonthlyAwards } from "@/lib/monthly-awards";
+import { loadRatingHeldSince } from "@/lib/ranking";
 import { PlayerIcon } from "./player-icon";
 
 export default async function RankingPage() {
@@ -14,8 +16,12 @@ export default async function RankingPage() {
   await ensureMonthlyAwards();
   const playerAwards = await awardsByPlayer();
   const allPlayers = await db.select().from(users).where(isNull(users.deletedAt)).orderBy(asc(users.displayName)).all();
+  const heldSince = await loadRatingHeldSince();
+  const rankingKey = (player: (typeof allPlayers)[number]) => ({
+    id: player.id, displayName: player.displayName, rating: player.currentRating, heldSince: heldSince.get(player.id) ?? 0,
+  });
   const rankedPlayers = allPlayers.filter((player) => !player.retiredAt)
-    .sort((a, b) => b.currentRating - a.currentRating || a.displayName.localeCompare(b.displayName));
+    .sort((a, b) => compareRankedPlayers(rankingKey(a), rankingKey(b)));
   const activeGames = await db.select({
     playedOn: games.playedOn,
     playerOneId: games.playerOneId,

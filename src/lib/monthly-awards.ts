@@ -4,7 +4,9 @@ import { and, asc, desc, eq, isNull, lt } from "drizzle-orm";
 import { db } from "@/db";
 import { games, monthlyAwards, ratingResets, users } from "@/db/schema";
 import { awardLevelForStreak, brusselsMonth, monthsAfter, previousMonth, type MonthlyAward } from "@/domain/monthly-award";
+import { compareRankedPlayers } from "@/domain/ranking-order";
 import { replayRatings } from "@/domain/rating-replay";
+import { dateInBrussels } from "@/lib/dates";
 
 async function awardLeaderForMonth(awardMonth: string) {
   const eligiblePlayers = (await db.select().from(users).all()).filter((player) =>
@@ -25,7 +27,7 @@ async function awardLeaderForMonth(awardMonth: string) {
     .filter((reset) => eligibleIds.has(reset.userId));
   const names = new Map(eligiblePlayers.map((player) => [player.id, player.displayName]));
   const replay = replayRatings(
-    eligiblePlayers.map((player) => ({ id: player.id, initialRating: player.initialRating })),
+    eligiblePlayers.map((player) => ({ id: player.id, initialRating: player.initialRating, registeredOn: dateInBrussels(player.createdAt) })),
     historicalGames.map((game) => ({
       id: game.id,
       playerOneId: game.playerOneId,
@@ -43,10 +45,13 @@ async function awardLeaderForMonth(awardMonth: string) {
       sequence: reset.sequence,
     })),
   );
-  return [...eligiblePlayers].sort((a, b) =>
-    (replay.ratings.get(b.id) ?? b.initialRating) - (replay.ratings.get(a.id) ?? a.initialRating) ||
-    a.displayName.localeCompare(b.displayName, "en", { sensitivity: "base" }),
-  )[0];
+  const rankingKey = (player: (typeof eligiblePlayers)[number]) => ({
+    id: player.id,
+    displayName: player.displayName,
+    rating: replay.ratings.get(player.id) ?? player.initialRating,
+    heldSince: replay.heldSince.get(player.id) ?? 0,
+  });
+  return [...eligiblePlayers].sort((a, b) => compareRankedPlayers(rankingKey(a), rankingKey(b)))[0];
 }
 
 export async function ensureMonthlyAwards(now = new Date()): Promise<void> {

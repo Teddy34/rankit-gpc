@@ -77,6 +77,8 @@ The current ranking shows active players and at least:
 - current Elo rating;
 - weekly Elo trend, expressed as points gained or lost since Monday at 00:00 in `Europe/Brussels`;
 
+Players are ordered by rating, highest first. On equal ratings, the player who reached that rating (or higher) first, and has stayed at or above it since, ranks higher: someone who ties an existing rating must exceed it to pass. A player's starting rating counts as reached on their registration date. If this is still equal, display name decides.
+
 Additional statistics may be introduced later. Historical game results show the date, both players, result, and rating changes. Historical results continue to include retired players.
 
 ## Administration

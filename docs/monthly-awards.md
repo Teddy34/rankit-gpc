@@ -10,7 +10,7 @@ At the beginning of each calendar month in `Europe/Brussels`, the player at the 
 
 Each award is displayed separately. A player who earns the same award level several times therefore sees several copies of that medal.
 
-The winner is calculated from games played before the first day of the award month. Players must have registered before that month began and must not have been retired at the month boundary. Rating ties are resolved by display name using the same deterministic alphabetical ordering as the ranking.
+The winner is calculated from games played before the first day of the award month. Players must have registered before that month began and must not have been retired at the month boundary. Rating ties are resolved with the same rule as the ranking: the player who reached that rating (or higher) first, and has stayed at or above it since, ranks higher. Display name is the final fallback.
 
 Awards are snapshots. Once an award has been stored, subsequently registering, editing, or deleting a historical game does not change that award.
 
